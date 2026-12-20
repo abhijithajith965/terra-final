@@ -1,0 +1,5 @@
+# Install when you plug in the AI features:  pip install -r requirements-ai.txt
+pillow>=10
+numpy>=1.26
+onnxruntime>=1.17      # disease model
+anthropic>=0.40        # chatbot
