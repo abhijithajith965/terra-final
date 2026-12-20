@@ -1,0 +1,2 @@
+# Secrets stay on your own computer; copy backend/.env.example to backend/.env
+.env

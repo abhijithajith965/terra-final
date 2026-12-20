@@ -85,6 +85,10 @@ def _gemini_call(api_key: str, model: str, system: str, messages: list[dict]) ->
             # Automatically try the next fallback model if 404, 503, 429, or 500
             if e.code in (404, 503, 429, 500, 502):
                 continue
+            if e.code in (401, 403) or "API key not valid" in err_msg:    # retrying cannot help; say what to fix
+                print("chat error:", last_error)
+                raise ChatNotConfigured("The Gemini API key was rejected by Google (invalid or expired). "
+                                        "Put a new key from https://aistudio.google.com in backend/.env and restart the server.")
             raise RuntimeError(last_error)
         except Exception as e:
             last_error = str(e)

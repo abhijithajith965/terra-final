@@ -12,7 +12,8 @@ LABELS_PATH = HERE / "models" / "labels.json"
 KB_PATH = HERE / "kb" / "treatments.json"
 INPUT_SIZE = 224                      # change if you trained at another size
 MIN_CONF = 60.0                       # below this the UI says "not sure, retake photo"
-MEAN, STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)   # ImageNet; match your training!
+RESIZE_EDGE = 256                     # shorter side is scaled to this, then the centre INPUT_SIZE square is used
+MEAN, STD = (0.5, 0.5, 0.5), (0.5, 0.5, 0.5)   # from this model's preprocessor_config.json; match your training!
 
 class ModelNotInstalled(RuntimeError): ...
 
@@ -29,7 +30,11 @@ def _load():
 def _prep(data: bytes):
     import numpy as np
     from PIL import Image, ImageOps
-    img = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB").resize((INPUT_SIZE, INPUT_SIZE))
+    img = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+    k = RESIZE_EDGE / min(img.size)
+    img = img.resize((round(img.width * k), round(img.height * k)), Image.BILINEAR)
+    l, t = (img.width - INPUT_SIZE) // 2, (img.height - INPUT_SIZE) // 2
+    img = img.crop((l, t, l + INPUT_SIZE, t + INPUT_SIZE))
     x = (np.asarray(img, dtype="float32") / 255.0 - MEAN) / STD
     return x.transpose(2, 0, 1)[None].astype("float32")          # NCHW
 

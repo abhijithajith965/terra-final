@@ -266,7 +266,7 @@ class Feedback(BaseModel): id: int; correct: bool
 def feedback(b: Feedback):
     with lock, db() as c: c.execute("UPDATE analyses SET feedback=? WHERE id=?", (int(b.correct), b.id))
 
-class Msg(BaseModel): role: str = Field(pattern="^(user|assistant)$"); text: str = Field(max_length=1000)
+class Msg(BaseModel): role: str = Field(pattern="^(user|assistant)$"); text: str = Field(max_length=8000)   # past AI replies are sent back too and often exceed 1000
 class ChatIn(BaseModel): messages: list[Msg] = Field(max_length=20); lang: str = "en"; context: bool = True
 @app.post("/api/chat", dependencies=[Depends(user)])
 def chat(b: ChatIn):
