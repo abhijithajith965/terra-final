@@ -40,13 +40,32 @@ function Install-App($id, $name, $website) {
     Update-Path
 }
 
-# Terra needs 64-bit Python 3.10 or newer (the leaf model has no 32-bit version).
+# The leaf model's package (onnxruntime) exists for 64-bit Python 3.10 to 3.14. It has no version for 3.15 yet.
+# First choice first. When onnxruntime supports a newer Python, add it here.
+$goodPython = 12, 13, 11, 14, 10
+
+# Returns e.g. '3.12' for a working 64-bit Python, otherwise $null.
+function Get-PythonVersion($exe) {
+    $out = Get-Output $exe @('-c', "import sys,struct;print(sys.version_info[0],sys.version_info[1],struct.calcsize('P')*8)")
+    if ($out -match '^(\d+) (\d+) 64$') { return "$($Matches[1]).$($Matches[2])" }
+    return $null
+}
+function Test-Python($exe) { return (Get-PythonVersion $exe) -in ($goodPython | ForEach-Object { "3.$_" }) }
+
+# Looks for each good version in turn, so a newer Python on the same PC does not get in the way.
 function Find-Python {
-    $code = "import sys,struct;print(sys.version_info[0],sys.version_info[1],struct.calcsize('P')*8,sys.executable)"
-    foreach ($try in @('py', '-3.12'), @('py', '-3'), @('python')) {
-        $out = Get-Output $try[0] (@($try | Select-Object -Skip 1) + @('-c', $code))
-        if ($out -match '^3 (\d+) 64 (.+)$' -and [int]$Matches[1] -ge 10) { return $Matches[2] }
+    foreach ($minor in $goodPython) {
+        $places = @(
+            foreach ($hive in 'HKCU:\Software', 'HKLM:\Software') {
+                (Get-ItemProperty "$hive\Python\PythonCore\3.$minor\InstallPath" -ErrorAction SilentlyContinue).ExecutablePath
+            }
+            "$env:LOCALAPPDATA\Programs\Python\Python3$minor\python.exe"
+            "$env:LOCALAPPDATA\Python\pythoncore-3.$minor-64\python.exe"
+            "$env:ProgramFiles\Python3$minor\python.exe"
+        )
+        foreach ($exe in $places) { if ($exe -and (Test-Path $exe) -and (Test-Python $exe)) { return $exe } }
     }
+    if (Test-Python 'python') { return Get-Output 'python' @('-c', 'import sys;print(sys.executable)') }
     return $null
 }
 
@@ -69,19 +88,24 @@ foreach ($need in 'backend\main.py', 'backend\requirements.txt', 'backend\requir
 # ---------------------------------------------------------------- 1. software
 Step '1/6  Python and Node.js'
 $python = Find-Python
-if (-not $python) { Install-App 'Python.Python.3.12' 'Python 3.12' 'https://www.python.org/downloads/'; $python = Find-Python }
-if (-not $python) { Stop-Setup 'Python did not install. Restart the PC and run setup again.' }
-Ok "Python: $python"
+if (-not $python) {
+    $other = Get-PythonVersion 'python'
+    if ($other) { Note "Python $other is on this PC, but the leaf model needs 3.10 to 3.14. Adding Python 3.12 next to it." }
+    Install-App 'Python.Python.3.12' 'Python 3.12' 'https://www.python.org/downloads/release/python-31210/'
+    $python = Find-Python
+}
+if (-not $python) { Stop-Setup 'Python 3.12 did not install. Restart the PC and run setup again.' }
+Ok "Python $(Get-PythonVersion $python): $python"
 if (-not (Test-Node)) { Install-App 'OpenJS.NodeJS.LTS' 'Node.js' 'https://nodejs.org/' }
 if (-not (Test-Node)) { Stop-Setup 'Node.js did not install. Restart the PC and run setup again.' }
 Ok "Node.js: $(Get-Output 'node' @('--version'))"
 
 # ---------------------------------------------------------------- 2. Python packages
 Step '2/6  Python packages (server + leaf analysis)'
-if ((Test-Path $venv) -and -not (Get-Output $venvPy @('-c', 'print(1)'))) {
-    # A .venv only works on the PC that made it, so a copied one has to be rebuilt.
+if ((Test-Path $venv) -and -not (Test-Python $venvPy)) {
+    # A .venv only works on the PC that made it, and only with a Python version the packages support.
     if (-not (Test-Path (Join-Path $venv 'pyvenv.cfg'))) { Stop-Setup 'backend\.venv is not a Python environment. Move that folder away and run setup again.' }
-    Note 'backend\.venv came from another PC and cannot run here. Rebuilding it.'
+    Note 'backend\.venv is from another PC or an unsupported Python version. Rebuilding it.'
     & cmd /c rmdir /s /q "$venv"
     if (Test-Path $venv) { Stop-Setup 'Could not remove the old backend\.venv. Close any running Terra window and run setup again.' }
 }
@@ -91,7 +115,7 @@ if (-not (Test-Path $venvPy)) {
 }
 Write-Host '   Installing packages, this can take a few minutes...'
 & $venvPy -m pip install -q --disable-pip-version-check -r (Join-Path $backend 'requirements.txt') -r (Join-Path $backend 'requirements-ai.txt')
-if ($LASTEXITCODE -ne 0) { Stop-Setup 'Python packages did not install. Check the internet connection and run setup again.' }
+if ($LASTEXITCODE -ne 0) { Stop-Setup 'Python packages did not install. The message above says why. If it is about the network, check the internet and run setup again.' }
 Ok 'Python packages'
 
 # ---------------------------------------------------------------- 3. dashboard
